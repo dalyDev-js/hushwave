@@ -1,0 +1,23 @@
+{
+  "name": "hushwave",
+  "version": "1.0.0",
+  "description": "Ambient soundscape mixer, every sound synthesized live with the Web Audio API.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.4",
+    "solid-js": "^2.0.4"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.13",
+    "@solidjs/babel-plugin": "^2.0.3",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "private": true,
+  "type": "module"
+}
