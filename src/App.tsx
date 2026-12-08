@@ -323,6 +323,12 @@ export default function App() {
         </footer>
 
         <p class="foot">Headphones recommended. Keys 1–0 toggle sounds, Space plays. Works offline once loaded.</p>
+        <p class="foot sig">
+          built by{" "}
+          <a href="https://eldaly.me" target="_blank" rel="noopener">
+            eldaly.me
+          </a>
+        </p>
       </main>
       <div class={{ toast: true, show: !!toast() }} role="status" aria-live="polite">{toast()}</div>
     </>
