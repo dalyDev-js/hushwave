@@ -25,6 +25,24 @@ const LOOKAHEAD = 1.5; // seconds; generous so throttled background timers don't
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+/** A short silent WAV as a data URI. Playing it through an <audio> element puts iOS
+ * into the "media playback" audio session, so Web Audio is no longer muted by the
+ * ring/silent switch. */
+function silentWav(): string {
+  const rate = 8000, samples = 800; // 0.1 s
+  const buf = new ArrayBuffer(44 + samples);
+  const v = new DataView(buf);
+  const str = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + samples, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, "data"); v.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) v.setUint8(44 + i, 128); // 8-bit silence
+  let bin = "";
+  new Uint8Array(buf).forEach(b => (bin += String.fromCharCode(b)));
+  return "data:audio/wav;base64," + btoa(bin);
+}
+
 export class Engine {
   ctx: AudioContext;
   master: GainNode;
@@ -33,9 +51,32 @@ export class Engine {
   private layers = new Map<LayerId, Layer>();
   private buffers: { white: AudioBuffer; pink: AudioBuffer; brown: AudioBuffer };
   private timer: number | undefined;
+  private keepAlive: HTMLAudioElement;
+  private wantPlaying = false;
 
   constructor() {
+    // Safari 16.4+: ask for a playback session so the silent switch doesn't mute us
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session) {
+      try {
+        session.type = "playback";
+      } catch {}
+    }
     this.ctx = new AudioContext({ latencyHint: "playback" });
+    this.keepAlive = new Audio(silentWav());
+    this.keepAlive.loop = true;
+    this.keepAlive.setAttribute("playsinline", "");
+    this.keepAlive.setAttribute("x-webkit-airplay", "deny");
+    // iOS can leave the context "interrupted" after a call, Siri or backgrounding
+    const revive = () => {
+      if (this.wantPlaying && this.ctx.state !== "running" && document.visibilityState === "visible") {
+        this.keepAlive.play().catch(() => {});
+        this.ctx.resume().catch(() => {});
+      }
+    };
+    this.ctx.addEventListener("statechange", revive);
+    document.addEventListener("visibilitychange", revive);
+    for (const ev of ["pointerdown", "touchend", "keydown"]) window.addEventListener(ev, revive, { passive: true });
     this.bus = this.ctx.createGain();
     this.master = this.ctx.createGain();
     const comp = this.ctx.createDynamicsCompressor();
@@ -404,8 +445,18 @@ export class Engine {
     p.linearRampToValueAtTime(Math.pow(v, 1.5), now + seconds);
   }
 
+  /** Must be called synchronously inside a user gesture (tap/click/key). */
   async resume() {
-    await this.ctx.resume();
+    this.wantPlaying = true;
+    // all of this runs before the first await, so it stays inside the gesture
+    this.keepAlive.play().catch(() => {});
+    const resumed = this.ctx.resume();
+    // old iOS only unlocks after a buffer starts from a gesture
+    const tick = this.ctx.createBufferSource();
+    tick.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    tick.connect(this.ctx.destination);
+    tick.start(0);
+    await resumed;
     if (this.timer === undefined) {
       const run = () => {
         const now = this.ctx.currentTime;
@@ -421,6 +472,8 @@ export class Engine {
   }
 
   async suspend() {
+    this.wantPlaying = false;
+    this.keepAlive.pause();
     window.clearInterval(this.timer);
     this.timer = undefined;
     await this.ctx.suspend();
